@@ -250,7 +250,7 @@
     root.querySelector(".top-in").innerHTML = `
       <a class="brand" href="#" data-act="nav" data-v="overview" aria-label="Overview">
         <img class="mark" src="${ASSETS.mark}" alt="">
-        <span class="bt"><img src="${ASSETS.word}" alt="austin soundwaves"><span>Summer Music Camp ’26</span></span>
+        <span class="bt"><img src="${ASSETS.word}" alt="austin soundwaves"><span>Camp Tracker</span></span>
       </a>
       <nav class="nav">${NAV.map(([k, l]) => `<button class="${UI.view === k ? "on" : ""}" data-act="nav" data-v="${k}">${l}</button>`).join("")}</nav>
       <div class="top-r">
@@ -266,108 +266,78 @@
     const y = host.ownerDocument.defaultView.scrollY;
     const tblScroll = root.querySelector(".tbl-wrap, .gantt"); const ts = tblScroll ? [tblScroll.scrollTop, tblScroll.scrollLeft] : null;
     main.innerHTML = `<section class="view${UI.noAnim ? "" : ""}">${VIEWS[UI.view]()}</section>`;
-    main.classList.toggle("still", !!UI.noAnim);
+    const still = !!UI.noAnim;
+    main.classList.toggle("still", still);
     if (UI.noAnim) { main.querySelectorAll("[data-w]").forEach(el => el.style.width = el.dataset.w + "%"); main.querySelectorAll("[data-off]").forEach(el => el.style.strokeDashoffset = el.dataset.off); setTimeout(() => main.classList.remove("still"), 50); }
     const ns = root.querySelector(".tbl-wrap, .gantt"); if (ns && ts && UI.noAnim) { ns.scrollTop = ts[0]; ns.scrollLeft = ts[1]; }
     if (UI.noAnim) host.ownerDocument.defaultView.scrollTo(0, y);
     UI.noAnim = false;
     requestAnimationFrame(() => {
       root.querySelectorAll("[data-w]").forEach(el => el.style.width = el.dataset.w + "%");
+      if (!still) countUp();
       root.querySelectorAll("[data-off]").forEach(el => el.style.strokeDashoffset = el.dataset.off);
       if (UI.flashId) { root.querySelectorAll(`[data-row="${CSS.escape(UI.flashId)}"]`).forEach(el => el.classList.add("flash")); UI.flashId = null; }
     });
     renderBulk();
-    if (UI.view === "overview") heroSparkles();
     if (UI.drawer) renderDrawer();
   }
   const rerender = () => { UI.noAnim = true; render(); };
+  function countUp() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    root.querySelectorAll("[data-count]").forEach(el => {
+      const end = Number(el.dataset.count), t0 = performance.now(), dur = 900;
+      const step = now => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(end * e); if (k < 1) requestAnimationFrame(step); };
+      el.textContent = "0"; requestAnimationFrame(step);
+    });
+  }
 
   /* ============================== views ============================== */
   const VIEWS = {};
 
   VIEWS.overview = () => {
-    const st = rosterStats(), T = Store.data.tasks;
-    const open = T.filter(t => t.status !== "Done"), over = T.filter(isOverdue);
-    const ring = (p) => { const C = 2 * Math.PI * 24; return `<svg class="ring" viewBox="0 0 58 58"><circle class="bg" cx="29" cy="29" r="24"/><circle class="fg" cx="29" cy="29" r="24" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${C * (1 - p / 100)}"/></svg>`; };
-    const target = m => (Store.data.metrics.find(x => x.auto === m) || {}).target;
-    const kpi = (lab, val, unit, note, p) => `<div class="card kpi"><div class="lab">${lab}</div><div class="val">${val}<small>${unit}</small></div><div class="note">${note}</div>${p != null ? ring(p) : ""}</div>`;
+    const st = rosterStats(), T = Store.data.tasks, E = st.E;
+    const over = T.filter(isOverdue);
+    const target = c => (Store.data.metrics.find(m => m.auto === "reg_" + c) || {}).target || 70;
 
-    const campCard = c => {
-      const k = st.camps[c], tgt = (Store.data.metrics.find(m => m.auto === "reg_" + c) || {}).target || 70, p = Math.min(100, pct(k.enrolled, tgt));
-      return `<div class="card camp" data-act="campgo" data-v="${c}">
-        <div class="camp-top"><span class="camp-name">${CAMPS[c].name}</span><span class="camp-code">${CAMPS[c].short}</span></div>
-        <div class="camp-big">${k.enrolled}<small> / ${tgt} enrolled</small></div>
-        <div class="bar ${p >= 100 ? "green" : ""}"><i data-w="${p}"></i></div>
-        <div class="camp-facts">
-          <div class="cf ${k.unpaid ? "warn" : ""}"><b>${k.unpaid}</b><span>Unpaid</span></div>
-          <div class="cf ${k.forms ? "warn" : ""}"><b>${k.forms}</b><span>Forms</span></div>
-          <div class="cf ${k.electives ? "warn" : ""}"><b>${k.electives}</b><span>Electives</span></div>
-          <div class="cf ${k.flagged ? "warn" : ""}"><b>${k.flagged}</b><span>Flagged</span></div>
-        </div></div>`;
-    };
+    const camps = Object.keys(CAMPS).map(c => {
+      const n = st.camps[c].enrolled, t = target(c), p = Math.min(100, pct(n, t));
+      return `<button class="card camp2" data-act="campgo" data-v="${c}">
+        <span class="camp2-name">${CAMPS[c].name}</span>
+        <span class="camp2-num"><b data-count="${n}">${n}</b> of ${t} enrolled</span>
+        <span class="bar ${p >= 100 ? "green" : ""}"><i data-w="${p}"></i></span>
+      </button>`;
+    }).join("");
 
-    const ISSUES = {
-      payments: { label: "Payments", f: s => s.paid !== "Paid", fix: { paid: "Paid" }, btn: "Mark paid", go: { paid: "notpaid" } },
-      forms: { label: "Forms", f: s => s.forms === "Missing", fix: { forms: "Complete" }, btn: "Received", go: { missing: "forms" } },
-      electives: { label: "Electives", f: s => s.electives === "Missing", fix: { electives: "Complete" }, btn: "Received", go: { missing: "electives" } },
-      auditions: { label: "Auditions", f: s => s.playing === "Missing" || s.audition === "Missing", fix: { playing: "Complete" }, btn: "Received", go: { missing: "audition" } },
-      flagged: { label: "Flagged", f: s => !!s.flag, fix: { flag: "" }, btn: "Resolve", go: { flag: "any" } }
-    };
-    const iss = ISSUES[UI.issue], list = st.E.filter(iss.f);
-    const detail = s => [s.paid !== "Paid" ? s.paid : "", s.forms === "Missing" ? "forms" : "", s.electives === "Missing" ? "electives" : "", s.playing === "Missing" ? "playing info" : "", s.audition === "Missing" ? "audition" : ""].filter(Boolean).join(" · ");
+    const items = [
+      { n: E.filter(s => s.paid !== "Paid").length, one: "student hasn't fully paid", many: "students haven't fully paid", go: "payments", tone: "red" },
+      { n: E.filter(s => s.forms === "Missing").length, one: "student is missing forms", many: "students are missing forms", go: "forms", tone: "red" },
+      { n: E.filter(s => s.electives === "Missing").length, one: "student hasn't chosen electives", many: "students haven't chosen electives", go: "electives", tone: "amber" },
+      { n: E.filter(s => s.playing === "Missing" || s.audition === "Missing").length, one: "audition is outstanding", many: "auditions are outstanding", go: "auditions", tone: "amber" },
+      { n: over.length, one: "task is overdue", many: "tasks are overdue", go: "overdue", tone: "red" }
+    ].filter(i => i.n > 0);
 
-    const due = T.filter(t => t.status !== "Done" && t.due <= iso(new Date(D(Settings.v.asOf).getTime() + 7 * 864e5))).sort((a, b) => a.due.localeCompare(b.due));
-    const ws = [...new Set(T.map(t => t.workstream))].map(w => { const a = T.filter(t => t.workstream === w); return { w, done: a.filter(t => t.status === "Done").length, n: a.length }; }).sort((a, b) => b.n - a.n);
+    const next = T.filter(t => t.status !== "Done").sort((a, b) => a.due.localeCompare(b.due)).slice(0, 6);
 
     return `
-    <div class="hero"><canvas></canvas>
-      <div class="hero-row">
-        <div><span class="hl">Summer Music Camp 2026</span>
-          <p>Status as of ${fmtLong(Settings.v.asOf)}.</p></div>
-        <div class="hero-stats">
-          <div class="hs"><b>${st.total}</b><span>Enrolled</span></div>
-          <div class="hs"><b>${open.length}</b><span>Open tasks</span></div>
-          <div class="hs"><b style="color:${over.length ? "#FFB866" : "#fff"}">${over.length}</b><span>Overdue</span></div>
-        </div>
-      </div>
-    </div>
-    <div class="grid kpis stagger" style="margin-bottom:18px">
-      ${kpi("Enrolled", st.total, ` / ${target("reg_ALL") || 210}`, `${st.active} active · ${st.total - st.active} pending`, Math.min(100, pct(st.total, target("reg_ALL") || 210)))}
-      ${kpi("Fully paid", st.paidFull, "%", `Target ${target("paid_full") || 87}%`, st.paidFull)}
-      ${kpi("Forms & waivers", st.forms, "%", `${st.E.filter(s => s.forms === "Missing").length} still missing`, st.forms)}
-      ${kpi("Electives chosen", st.electives, "%", `${st.E.filter(s => s.electives === "Missing").length} still missing`, st.electives)}
-    </div>
-    <div class="grid camps stagger" style="margin-bottom:18px">${Object.keys(CAMPS).map(campCard).join("")}</div>
-    <div class="grid two">
+    <div class="head"><div><h1 class="h1">Overview</h1><p class="sub">${fmtLong(Settings.v.asOf)}</p></div></div>
+    <div class="grid camps stagger">${camps}</div>
+    <div class="grid two stagger" style="margin-top:18px">
       <div class="card">
-        <div class="card-h"><h3 class="card-t">Needs follow-up</h3><button class="btn ghost small" data-act="issuego">View in Students →</button></div>
-        <div class="card-b">
-          <div class="issue-tabs">${Object.entries(ISSUES).map(([k, v]) => `<button class="fchip ${UI.issue === k ? "on" : ""}" data-act="issue" data-v="${k}">${v.label}<span class="n">${st.E.filter(v.f).length}</span></button>`).join("")}</div>
-          <ul class="list">${list.slice(0, 9).map(s => `
-            <li class="li" data-row="${esc(s.id)}">
-              <span class="camp-code">${campLabel(s.camp)}</span>
-              <div class="grow" data-act="open" data-t="students" data-id="${esc(s.id)}" style="cursor:pointer"><div class="t">${esc(s.name)}</div><div class="m">${esc(detail(s) || s.flag)}${s.notes ? " · " + esc(s.notes) : ""}</div></div>
-              ${s.flag ? pill(s.flag) : ""}
-              <button class="btn small" data-act="quickfix" data-id="${esc(s.id)}">${iss.btn}</button>
-            </li>`).join("") || `<div class="empty">Nothing outstanding here.</div>`}
-          </ul>
-          ${list.length > 9 ? `<div class="muted small" style="padding-top:8px">+ ${list.length - 9} more</div>` : ""}
-        </div>
+        <div class="card-h"><h3 class="card-t">Needs attention</h3></div>
+        <div class="card-b"><ul class="list attn">${items.map(i => `
+          <li><button class="attn-row" data-act="attn" data-v="${i.go}">
+            <span class="dot d-${i.tone}"></span>
+            <span class="grow"><b>${i.n}</b> ${i.n === 1 ? i.one : i.many}</span>
+            <span class="chev">›</span></button></li>`).join("") || `<div class="empty">Everything is up to date.</div>`}</ul></div>
       </div>
-      <div class="grid" style="align-content:start">
-        <div class="card">
-          <div class="card-h"><h3 class="card-t">Due this week</h3><span class="muted small">${over.length} overdue</span></div>
-          <div class="card-b"><ul class="list">${due.slice(0, 8).map(t => `
-            <li class="li" data-row="${t.id}">
-              <button class="check" data-act="done" data-id="${t.id}" aria-label="Mark done"></button>
-              <div class="grow" data-act="open" data-t="tasks" data-id="${t.id}" style="cursor:pointer"><div class="t">${esc(t.task)}</div><div class="m">${esc(t.workstream)} · ${esc(t.owner)}</div></div>
-              <span class="due ${isOverdue(t) ? "over" : "soon"} small">${isOverdue(t) ? `${days(t.due, Settings.v.asOf)}d late` : fmt(t.due)}</span>
-            </li>`).join("") || `<div class="empty">Nothing due.</div>`}</ul>
-            ${due.length > 8 ? `<button class="btn ghost small" data-act="nav" data-v="tasks">All ${due.length} →</button>` : ""}</div>
-        </div>
-        <div class="card"><div class="card-h"><h3 class="card-t">Workstreams</h3></div>
-          <div class="card-b">${ws.map(w => { const p = pct(w.done, w.n); return `<div class="ws-row"><span class="n">${esc(w.w)}</span><div class="bar ${p === 100 ? "green" : ""}"><i data-w="${p}"></i></div><span class="p">${w.done}/${w.n}</span></div>`; }).join("")}</div>
-        </div>
+      <div class="card">
+        <div class="card-h"><h3 class="card-t">Up next</h3><button class="btn ghost small" data-act="nav" data-v="tasks">All tasks</button></div>
+        <div class="card-b"><ul class="list">${next.map(t => `
+          <li class="li" data-row="${t.id}">
+            <button class="check" data-act="done" data-id="${t.id}" aria-label="Mark done"></button>
+            <div class="grow" data-act="open" data-t="tasks" data-id="${t.id}" style="cursor:pointer"><div class="t">${esc(t.task)}</div><div class="m">${esc(t.owner)}</div></div>
+            ${dueLabel(t)}
+          </li>`).join("") || `<div class="empty">No open tasks.</div>`}</ul></div>
       </div>
     </div>`;
   };
@@ -595,12 +565,12 @@
     const histHtml = hist.length ? `<div class="field"><label>History</label><ul class="list log">${hist.map(a => `<li class="li" style="padding:7px 0"><div class="grow small">${esc(a.who)}: ${esc(a.field)} ${a.from_value || a.to_value ? `${esc(a.from_value || "—")} → ${esc(a.to_value || "—")}` : ""}</div><time>${ago(a.at)}</time></li>`).join("")}</ul></div>` : "";
     let title, body;
     if (t === "students") {
-      title = `<div><div class="muted small">${r.camp ? CAMPS[r.camp].name : "No camp assigned"}</div><h2 class="h1" style="font-size:28px;margin-top:4px">${esc(r.name)}</h2></div>`;
+      title = `<div><div class="muted small">${r.camp ? CAMPS[r.camp].name : "No camp assigned"}</div><h2 class="h1" style="margin-top:2px">${esc(r.name)}</h2></div>`;
       body = `<div class="field"><label>Name / ID</label><input data-act="dfield" data-k="name" value="${esc(r.name)}"></div>
         ${S_FIELDS.map(f => `<div class="field"><label>${f.label}</label><div class="opt-row">${f.opts.map(o => `<button class="opt ${r[f.k] === o ? "on" : ""}" data-act="dopt" data-k="${f.k}" data-v="${o}">${o ? (f.k === "camp" ? CAMPS[o].short : o) : (f.k === "camp" ? "None" : "N/A")}</button>`).join("")}</div></div>`).join("")}
         <div class="field"><label>Notes</label><textarea data-act="dfield" data-k="notes" placeholder="Calls, promises, context for the team">${esc(r.notes)}</textarea></div>${histHtml}`;
     } else if (t === "tasks") {
-      title = `<div><div class="muted small">${esc(r.workstream)}</div><h2 class="h1" style="font-size:26px;margin-top:4px">${esc(r.task)}</h2></div>`;
+      title = `<div><div class="muted small">${esc(r.workstream)}</div><h2 class="h1" style="margin-top:2px">${esc(r.task)}</h2></div>`;
       const dl = (k, list) => `<datalist id="dl-${k}">${list.map(o => `<option value="${esc(o)}">`).join("")}</datalist>`;
       body = `<div class="field"><label>Task</label><input data-act="dfield" data-k="task" value="${esc(r.task)}"></div>
         <div class="field"><label>Status</label><div class="opt-row">${TASK_STATUS.map(s => `<button class="opt ${r.status === s ? "on" : ""}" data-act="dopt" data-k="status" data-v="${s}">${s}</button>`).join("")}</div></div>
@@ -614,7 +584,7 @@
         </div>
         <div class="field"><label>Notes</label><textarea data-act="dfield" data-k="notes">${esc(r.notes)}</textarea></div>${histHtml}`;
     } else {
-      title = `<div><div class="muted small">${esc(r.section)}</div><h2 class="h1" style="font-size:26px;margin-top:4px">${esc(r.item)}</h2></div>`;
+      title = `<div><div class="muted small">${esc(r.section)}</div><h2 class="h1" style="margin-top:2px">${esc(r.item)}</h2></div>`;
       body = ["item", "kind", "owner", "link"].map(k => `<div class="field"><label>${k === "kind" ? "Type" : k === "link" ? "Link (Google Drive, Squarespace page, form…)" : k[0].toUpperCase() + k.slice(1)}</label><input data-act="dfield" data-k="${k}" value="${esc(r[k])}" ${k === "link" ? 'type="url" placeholder="https://"' : ""}></div>`).join("") + histHtml;
     }
     d.innerHTML = `<div class="dr-h">${title}<button class="icon-btn" data-act="close" aria-label="Close">${ICON.x}</button></div>
@@ -626,7 +596,7 @@
   /* ============================== settings modal ============================== */
   function openSettings() {
     const m = root.querySelector(".modal"), v = Settings.v, live = Store.mode === "supabase";
-    m.innerHTML = `<div class="dr-h"><div><h2 class="h1" style="font-size:28px">Settings</h2><p class="sub">Stored in this browser.</p></div><button class="icon-btn" data-act="close" aria-label="Close">${ICON.x}</button></div>
+    m.innerHTML = `<div class="dr-h"><div><h2 class="h1">Settings</h2><p class="sub">Stored in this browser.</p></div><button class="icon-btn" data-act="close" aria-label="Close">${ICON.x}</button></div>
       <div class="sect"><h4>You</h4><p>Your name is attached to every change you make.</p>
         <div class="field" style="margin:0"><input data-set="name" placeholder="e.g. Christina" value="${esc(v.name)}"></div></div>
       <div class="sect"><h4>Reporting date</h4><p>Overdue, due-soon and metric status are measured against this date.</p>
@@ -739,6 +709,10 @@
         case "close": closeAll(); render(); break;
         case "open": e.stopPropagation(); openDrawer(el.dataset.t, id); break;
         case "issue": UI.issue = v; rerender(); break;
+        case "attn": {
+          if (v === "overdue") { Object.assign(UI.tf, { q: "", owner: "", ws: "", status: "overdue", mode: "list" }); UI.view = "tasks"; render(); break; }
+          UI.issue = v;
+        } // falls through
         case "issuego": {
           const map = { payments: { paid: "notpaid" }, forms: { missing: "forms" }, electives: { missing: "electives" }, auditions: { missing: "audition" }, flagged: { flag: "any" } };
           Object.assign(UI.sf, { q: "", camp: "", status: "enrolled", paid: "", missing: "", flag: "" }, map[UI.issue]); UI.view = "students"; render(); break;
@@ -912,7 +886,6 @@
           <image class="mark" href="${ASSETS.mark}" x="${cx - 97}" y="${cy - 97}" width="194" height="194"/>
         </g></svg>
         <img class="word" src="${ASSETS.word}" alt="austin soundwaves">
-        <div class="kick">Summer Music Camp 2026</div>
       </div><div class="skip">Click to skip</div>`;
     root.appendChild(el);
     const cv = el.querySelector("canvas"), g = cv.getContext("2d"), dpr = Math.min(2, devicePixelRatio || 1);
@@ -954,7 +927,7 @@
     host = typeof target === "string" ? document.querySelector(target) : target;
     if (!document.querySelector("link[data-smc-fonts]")) {
       const l = document.createElement("link"); l.rel = "stylesheet"; l.dataset.smcFonts = "";
-      l.href = "https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600&family=Source+Sans+3:wght@400;600;700&display=swap";
+      l.href = "https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap";
       document.head.appendChild(l);
     }
     root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
